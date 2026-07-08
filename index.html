@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>달그늘 재고현황 계산기</title>
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#fff; --line:#d8dde8; --text:#162033; --muted:#647086;
+      --blue:#dcecff; --green:#dff7e7; --yellow:#fff2bf; --red:#ffe2d5; --gray:#eef1f5;
+      --accent:#3b82f6;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text)}
+    header{position:sticky;top:0;z-index:5;background:#111827;color:white;padding:16px 20px;box-shadow:0 2px 12px #0002}
+    header h1{margin:0;font-size:22px}
+    header p{margin:6px 0 0;color:#cbd5e1;font-size:13px}
+    main{max-width:1500px;margin:18px auto;padding:0 14px 40px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 2px 10px #0000000a;overflow:auto}
+    h2{font-size:18px;margin:0 0 10px}
+    h3{font-size:15px;margin:16px 0 8px;color:#334155}
+    table{border-collapse:collapse;width:100%;font-size:13px;min-width:720px}
+    th,td{border:1px solid var(--line);padding:7px 8px;text-align:center;white-space:nowrap}
+    th{background:var(--gray);font-weight:700}
+    .fish th.title,.fish .name{background:var(--blue)}
+    .farm th.title,.farm .name{background:var(--green)}
+    .need{background:#e5f4dc}
+    .buy{background:#fff0a9}
+    .extra{background:#ffe0d2}
+    .stock{background:#fff3c4}
+    .total td{font-weight:800;background:#e5e7eb}
+    input{width:84px;max-width:100%;padding:6px;border:1px solid #cbd5e1;border-radius:8px;text-align:right;font:inherit;background:white}
+    input.small{width:64px}
+    input.nameinput{text-align:left;width:110px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+    button{border:0;border-radius:9px;padding:9px 12px;background:var(--accent);color:white;font-weight:700;cursor:pointer}
+    button.secondary{background:#64748b}
+    button.danger{background:#ef4444}
+    .summary{display:grid;grid-template-columns:repeat(4,minmax(160px,1fr));gap:10px;margin-bottom:14px}
+    .summary div{background:white;border:1px solid var(--line);border-radius:12px;padding:12px}
+    .summary b{display:block;font-size:20px;margin-top:4px}
+    .muted{color:var(--muted);font-size:12px}
+    .warn{color:#dc2626;font-weight:800}
+    .ok{color:#047857;font-weight:800}
+    @media (max-width:1000px){.grid{grid-template-columns:1fr}.summary{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+<header>
+  <h1>달그늘 재고현황 계산기</h1>
+  <p>단위는 셜커 · 물고기 기준으로 세트 계산 · 재고보다 부족한 농작물만 추가 필요량으로 표시</p>
+</header>
+
+<main>
+  <section class="summary">
+    <div>총 구매금액 <b id="grandTotal">0</b></div>
+    <div>요리사 구매 세트 <b id="chefSets">0</b></div>
+    <div>농부 구매 세트 <b id="farmerSets">0</b></div>
+    <div>부족 재료 종류 <b id="shortCount">0</b></div>
+  </section>
+
+  <div class="controls">
+    <button onclick="calculate()">계산하기</button>
+    <button class="secondary" onclick="saveLocal()">현재 입력 저장</button>
+    <button class="secondary" onclick="loadLocal()">저장 불러오기</button>
+    <button class="danger" onclick="resetAll()">초기화</button>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>물고기 재고현황</h2>
+      <table class="fish" id="fishTable"></table>
+
+      <h2 style="margin-top:18px">농부 재고현황</h2>
+      <table class="farm" id="farmTable"></table>
+    </section>
+
+    <section class="card">
+      <h2>외판용 재고현황</h2>
+      <table id="salesTable"></table>
+      <p class="muted">외판용 재고는 계산 참고용입니다. 필요하면 팔기 전에 별도로 확인하세요.</p>
+
+      <h2 style="margin-top:18px">레시피 기준표</h2>
+      <table id="recipeTable"></table>
+    </section>
+  </div>
+</main>
+
+<script>
+const vendors = ["가또","하루","잉케어","영웅"];
+
+const fish = [
+  {name:"잡어", price:51840},
+  {name:"정어리", price:51840},
+  {name:"메기", price:51840},
+  {name:"적색통돔", price:62208},
+  {name:"아귀", price:62208},
+  {name:"만타가오리", price:62208},
+  {name:"문어", price:62208},
+];
+
+const farm = [
+  {name:"상추", price:24192},
+  {name:"옥수수", price:24192},
+  {name:"양배추", price:24192},
+  {name:"무", price:24192},
+  {name:"토마토", price:24192},
+  {name:"석류", price:24192},
+  {name:"파인애플", price:24192},
+  {name:"오렌지", price:24192},
+];
+
+const recipes = [
+  {food:"쌈밥", fish1:"잡어", fish2:"", farm1:"상추", qty1:2, farm2:"옥수수", qty2:2},
+  {food:"옥수수전", fish1:"정어리", fish2:"", farm1:"상추", qty1:2, farm2:"옥수수", qty2:2},
+  {food:"전골", fish1:"메기", fish2:"", farm1:"양배추", qty1:2, farm2:"무", qty2:2},
+  {food:"부야베스", fish1:"적색통돔", fish2:"아귀", farm1:"토마토", qty1:5, farm2:"석류", qty2:5},
+  {food:"해산물그릴플래터", fish1:"만타가오리", fish2:"문어", farm1:"파인애플", qty1:5, farm2:"오렌지", qty2:5},
+];
+
+function n(v){ return Number(v || 0); }
+function money(v){ return Math.round(v).toLocaleString("ko-KR"); }
+function id(s){ return s.replaceAll(" ","_"); }
+
+function makeStockTable(type, items){
+  const table = document.getElementById(type+"Table");
+  const extraTitle = type === "fish" ? "물고기 추가 필요량" : "작물 추가 필요량";
+  let html = `<tr><th>재료</th><th>단가</th><th class="need">요리사 필요량</th><th class="buy">구매금액</th><th class="extra">${extraTitle}</th><th>계</th>`;
+  vendors.forEach(v=>html += `<th class="stock">${v}</th>`);
+  html += `</tr>`;
+  items.forEach(item=>{
+    html += `<tr data-name="${item.name}">
+      <td class="name">${item.name}</td>
+      <td><input id="${type}_price_${id(item.name)}" value="${item.price}"></td>
+      <td class="need" id="${type}_need_${id(item.name)}">0</td>
+      <td class="buy" id="${type}_buy_${id(item.name)}">0</td>
+      <td class="extra" id="${type}_extra_${id(item.name)}">0</td>
+      <td id="${type}_sum_${id(item.name)}">0</td>`;
+    vendors.forEach(v=>{
+      html += `<td class="stock"><input class="small" id="${type}_stock_${id(item.name)}_${id(v)}" value="0"></td>`;
+    });
+    html += `</tr>`;
+  });
+  html += `<tr class="total"><td>합계</td><td></td><td id="${type}_need_total">0</td><td id="${type}_buy_total">0</td><td id="${type}_extra_total">0</td><td id="${type}_sum_total">0</td>`;
+  vendors.forEach(v=>html += `<td id="${type}_vendor_${id(v)}">0</td>`);
+  html += `</tr>`;
+  table.innerHTML = html;
+}
+
+function makeSalesTable(){
+  const table = document.getElementById("salesTable");
+  let html = `<tr><th>재료 / 수량</th>`;
+  vendors.forEach(v=>html += `<th>${v}</th>`);
+  html += `</tr>`;
+  farm.forEach(item=>{
+    html += `<tr><td class="name">${item.name}</td>`;
+    vendors.forEach(v=>html += `<td><input class="small" id="sales_${id(item.name)}_${id(v)}" value="0"></td>`);
+    html += `</tr>`;
+  });
+  html += `<tr class="total"><td>계</td>`;
+  vendors.forEach(v=>html += `<td id="sales_vendor_${id(v)}">0</td>`);
+  html += `</tr>`;
+  table.innerHTML = html;
+}
+
+function makeRecipeTable(){
+  const table = document.getElementById("recipeTable");
+  let html = `<tr><th>요리</th><th>물고기1</th><th>물고기2</th><th>농작물1</th><th>수량</th><th>농작물2</th><th>수량</th><th>물고기 기준 세트</th><th>농작물 기준 세트</th><th>요리사 구매 세트</th><th>세트 단가</th><th>구매금액</th></tr>`;
+  recipes.forEach(r=>{
+    html += `<tr>
+      <td>${r.food}</td><td>${r.fish1}</td><td>${r.fish2}</td><td>${r.farm1}</td><td>${r.qty1}</td><td>${r.farm2}</td><td>${r.qty2}</td>
+      <td id="recipe_fish_${id(r.food)}">0</td><td id="recipe_farm_${id(r.food)}">0</td><td id="recipe_buyset_${id(r.food)}">0</td><td id="recipe_price_${id(r.food)}">0</td><td id="recipe_buy_${id(r.food)}">0</td>
+    </tr>`;
+  });
+  html += `<tr class="total"><td>합계</td><td colspan="6"></td><td id="recipe_fish_total">0</td><td id="recipe_farm_total">0</td><td id="recipe_buyset_total">0</td><td></td><td id="recipe_buy_total">0</td></tr>`;
+  table.innerHTML = html;
+}
+
+function getStock(type, name){
+  return vendors.reduce((sum,v)=>sum+n(document.getElementById(`${type}_stock_${id(name)}_${id(v)}`).value),0);
+}
+function getPrice(type, name){
+  return n(document.getElementById(`${type}_price_${id(name)}`).value);
+}
+
+function setStockResults(type, items, needed){
+  let totalNeed=0,totalBuy=0,totalExtra=0,totalSum=0;
+  let vendorTotals = Object.fromEntries(vendors.map(v=>[v,0]));
+  items.forEach(item=>{
+    const stock = getStock(type, item.name);
+    const need = n(needed[item.name]);
+    const extra = Math.max(0, need - stock);
+    const buy = extra * getPrice(type, item.name);
+    document.getElementById(`${type}_need_${id(item.name)}`).textContent = need;
+    document.getElementById(`${type}_extra_${id(item.name)}`).textContent = extra;
+    document.getElementById(`${type}_buy_${id(item.name)}`).textContent = money(buy);
+    document.getElementById(`${type}_sum_${id(item.name)}`).textContent = stock;
+    vendors.forEach(v=>vendorTotals[v]+=n(document.getElementById(`${type}_stock_${id(item.name)}_${id(v)}`).value));
+    totalNeed += need; totalBuy += buy; totalExtra += extra; totalSum += stock;
+  });
+  document.getElementById(`${type}_need_total`).textContent = totalNeed;
+  document.getElementById(`${type}_buy_total`).textContent = money(totalBuy);
+  document.getElementById(`${type}_extra_total`).textContent = totalExtra;
+  document.getElementById(`${type}_sum_total`).textContent = totalSum;
+  vendors.forEach(v=>document.getElementById(`${type}_vendor_${id(v)}`).textContent = vendorTotals[v]);
+  return {buy:totalBuy, extra:totalExtra};
+}
+
+function calculate(){
+  const fishNeed = Object.fromEntries(fish.map(x=>[x.name,0]));
+  const farmNeed = Object.fromEntries(farm.map(x=>[x.name,0]));
+  let recipeFishTotal=0, recipeFarmTotal=0, recipeBuySetTotal=0, recipeBuyTotal=0;
+
+  recipes.forEach(r=>{
+    const f1 = getStock("fish", r.fish1);
+    const f2 = r.fish2 ? getStock("fish", r.fish2) : 999999;
+    const fishSet = r.fish2 ? Math.min(f1, f2) : f1;
+
+    const farm1 = getStock("farm", r.farm1);
+    const farm2 = getStock("farm", r.farm2);
+    const farmSet = Math.min(Math.floor(farm1 / r.qty1), Math.floor(farm2 / r.qty2));
+
+    const buySet = fishSet;
+    fishNeed[r.fish1] += buySet;
+    if(r.fish2) fishNeed[r.fish2] += buySet;
+    farmNeed[r.farm1] += buySet * r.qty1;
+    farmNeed[r.farm2] += buySet * r.qty2;
+
+    const setPrice =
+      getPrice("fish", r.fish1) + (r.fish2 ? getPrice("fish", r.fish2) : 0) +
+      getPrice("farm", r.farm1)*r.qty1 + getPrice("farm", r.farm2)*r.qty2;
+    const buyMoney = buySet * setPrice;
+
+    document.getElementById(`recipe_fish_${id(r.food)}`).textContent = fishSet;
+    document.getElementById(`recipe_farm_${id(r.food)}`).textContent = farmSet;
+    document.getElementById(`recipe_buyset_${id(r.food)}`).textContent = buySet;
+    document.getElementById(`recipe_price_${id(r.food)}`).textContent = money(setPrice);
+    document.getElementById(`recipe_buy_${id(r.food)}`).textContent = money(buyMoney);
+
+    recipeFishTotal += fishSet; recipeFarmTotal += farmSet; recipeBuySetTotal += buySet; recipeBuyTotal += buyMoney;
+  });
+
+  const fishResult = setStockResults("fish", fish, fishNeed);
+  const farmResult = setStockResults("farm", farm, farmNeed);
+
+  document.getElementById("recipe_fish_total").textContent = recipeFishTotal;
+  document.getElementById("recipe_farm_total").textContent = recipeFarmTotal;
+  document.getElementById("recipe_buyset_total").textContent = recipeBuySetTotal;
+  document.getElementById("recipe_buy_total").textContent = money(recipeBuyTotal);
+
+  vendors.forEach(v=>{
+    const sum = farm.reduce((a,item)=>a+n(document.getElementById(`sales_${id(item.name)}_${id(v)}`).value),0);
+    document.getElementById(`sales_vendor_${id(v)}`).textContent = sum;
+  });
+
+  document.getElementById("grandTotal").textContent = money(fishResult.buy + farmResult.buy);
+  document.getElementById("chefSets").textContent = recipeBuySetTotal;
+  document.getElementById("farmerSets").textContent = recipeFarmTotal;
+  document.getElementById("shortCount").textContent = [...fish, ...farm].filter(item=>{
+    const type = fish.some(f=>f.name===item.name) ? "fish":"farm";
+    return n(document.getElementById(`${type}_extra_${id(item.name)}`).textContent)>0;
+  }).length;
+}
+
+function allInputs(){ return [...document.querySelectorAll("input")]; }
+function saveLocal(){
+  const data = Object.fromEntries(allInputs().map(x=>[x.id,x.value]));
+  localStorage.setItem("dal_stock_calc", JSON.stringify(data));
+  alert("저장 완료");
+}
+function loadLocal(){
+  const raw = localStorage.getItem("dal_stock_calc");
+  if(!raw) return alert("저장된 내용이 없습니다.");
+  const data = JSON.parse(raw);
+  Object.entries(data).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; });
+  calculate();
+}
+function resetAll(){
+  if(!confirm("입력값을 초기화할까요?")) return;
+  allInputs().forEach(inp=>{
+    if(inp.id.includes("_price_")){
+      const name = inp.id.split("_price_")[1].replaceAll("_"," ");
+      const item = [...fish,...farm].find(x=>id(x.name)===name.replaceAll(" ","_"));
+      if(item) inp.value = item.price;
+    } else inp.value = 0;
+  });
+  calculate();
+}
+
+makeStockTable("fish", fish);
+makeStockTable("farm", farm);
+makeSalesTable();
+makeRecipeTable();
+calculate();
+document.addEventListener("input", e=>{ if(e.target.tagName==="INPUT") calculate(); });
+</script>
+</body>
+</html>
